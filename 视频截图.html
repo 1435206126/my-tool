@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>视频截图拼接工具 - 长图漫游版（修复错位）</title>
+    <style>
+        :root {
+            --primary: #007bff;
+            --bg: #f4f6f8;
+            --panel-bg: #ffffff;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+        body { background: var(--bg); padding: 20px; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        .header { text-align: center; margin-bottom: 15px; flex-shrink: 0; }
+        .header h1 { font-size: 22px; color: #333; margin-bottom: 5px; }
+        .hint { color: #666; font-size: 13px; }
+        .main-layout { display: flex; gap: 20px; flex: 1; overflow: hidden; max-width: 1600px; margin: 0 auto; width: 100%; }
+        .video-panel {
+            flex: 1; display: flex; flex-direction: column; gap: 10px;
+            background: var(--panel-bg); padding: 15px; border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05); min-width: 0;
+        }
+        .top-controls { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 5px; }
+        .square-btns { display: flex; gap: 10px; }
+        .square-btn {
+            width: 65px; height: 65px; border-radius: 8px; border: none; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.1); transition: 0.2s; gap: 4px;
+            color: #333; flex-shrink: 0;
+        }
+        .square-btn:hover { transform: translateY(-3px); box-shadow: 0 5px 12px rgba(0,0,0,0.15); }
+        .square-btn.btn-primary { background: var(--primary); color: white; }
+        .square-btn.btn-success { background: #28a745; color: white; }
+        .square-btn.btn-orange { background: #fd7e14; color: white; }
+        .square-btn .icon { font-size: 22px; }
+        .square-btn .text { font-size: 12px; font-weight: bold; }
+        .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #f8f9fa; padding: 10px 15px; border-radius: 8px; flex: 1; }
+        .file-btn { position: relative; overflow: hidden; }
+        .file-btn input[type=file] { position: absolute; left: 0; top: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+        .btn {
+            padding: 6px 12px; border: 1px solid #ccc; background: #fff;
+            border-radius: 4px; cursor: pointer; font-size: 13px; transition: 0.2s;
+            display: flex; align-items: center; gap: 5px;
+        }
+        .btn:hover { background: #e2e2e2; }
+        .btn-danger { background: #dc3545; color: white; border: none; }
+        .fps-wrapper { display: flex; align-items: center; gap: 5px; font-size: 13px; background: #eee; padding: 5px 10px; border-radius: 4px; }
+        .fps-wrapper input { width: 40px; text-align: center; border: 1px solid #ccc; border-radius: 3px; }
+        .video-wrapper {
+            flex: 1; background: #000; position: relative;
+            display: flex; align-items: center; justify-content: center;
+            overflow: hidden; border-radius: 4px; user-select: none; cursor: pointer;
+        }
+        video { max-width: 100%; max-height: 100%; display: block; pointer-events: auto; }
+        .empty-video-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); color: white;
+            cursor: pointer; z-index: 5; transition: 0.2s; border-radius: 4px;
+        }
+        .empty-video-overlay:hover { background: rgba(0,0,0,0.75); }
+        .empty-video-overlay .plus-icon { font-size: 72px; font-weight: 300; line-height: 1; margin-bottom: 12px; text-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+        .empty-video-overlay .plus-text { font-size: 16px; background: var(--primary); padding: 8px 20px; border-radius: 40px; font-weight: bold; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+        .overlay-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .selection-box {
+            position: absolute; border: 2px solid #ff3b30; background: rgba(255, 59, 48, 0.1);
+            pointer-events: auto; cursor: move; box-shadow: 0 0 0 2000px rgba(0,0,0,0.5); z-index: 10;
+        }
+        .handle { position: absolute; width: 10px; height: 10px; background: white; border: 1px solid #ff3b30; z-index: 11; }
+        .h-nw { top: -6px; left: -6px; cursor: nw-resize; } .h-n { top: -6px; left: 50%; margin-left: -5px; cursor: n-resize; }
+        .h-ne { top: -6px; right: -6px; cursor: ne-resize; } .h-w { top: 50%; left: -6px; margin-top: -5px; cursor: w-resize; }
+        .h-e { top: 50%; right: -6px; margin-top: -5px; cursor: e-resize; } .h-sw { bottom: -6px; left: -6px; cursor: sw-resize; }
+        .h-s { bottom: -6px; left: 50%; margin-left: -5px; cursor: s-resize; } .h-se { bottom: -6px; right: -6px; cursor: se-resize; }
+        .progress-area { display: flex; align-items: center; gap: 10px; font-size: 12px; font-family: monospace; position: relative; }
+        .progress-bar { flex: 1; height: 8px; background: #ddd; border-radius: 4px; cursor: pointer; position: relative; }
+        .progress-fill { height: 100%; background: var(--primary); width: 0%; border-radius: 4px; }
+        .frame-controls { display: flex; justify-content: center; gap: 15px; padding: 8px; background: #f8f9fa; border-radius: 6px; border: 1px solid #eee; flex-wrap: wrap; }
+        .frame-group { display: flex; align-items: center; gap: 2px; }
+        .frame-group span { font-size: 12px; color: #666; margin-right: 4px; }
+        .mini-btn { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; cursor: pointer; }
+        .custom-step-input { width: 40px; text-align: center; border: 1px solid var(--primary); border-radius: 3px; color: var(--primary); font-weight: bold; height: 28px; margin: 0 2px; }
+        .preview-panel {
+            flex: 1; display: flex; flex-direction: column; background: var(--panel-bg);
+            border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); overflow: hidden;
+        }
+        .preview-header {
+            padding: 12px 15px; border-bottom: 1px solid #eee; font-weight: bold;
+            display: flex; justify-content: space-between; align-items: center; background: #fff; z-index: 10;
+        }
+        .preview-viewport { flex: 1; background: #2c2c2c; position: relative; overflow: hidden; cursor: grab; }
+        .preview-viewport:active { cursor: grabbing; }
+        .preview-viewport::before {
+            content: ""; position: absolute; top:0; left:0; width:100%; height:100%; pointer-events: none; opacity: 0.3;
+            background-image: linear-gradient(45deg, #1a1a1a 25%, transparent 25%, transparent 75%, #1a1a1a 75%, #1a1a1a), linear-gradient(45deg, #1a1a1a 25%, transparent 25%, transparent 75%, #1a1a1a 75%, #1a1a1a);
+            background-size: 20px 20px; background-position: 0 0, 10px 10px;
+        }
+        .preview-canvas {
+            transform-origin: 0 0; display: flex; flex-direction: column; align-items: center;
+            position: absolute; left: 0; top: 0; min-width: 100%; will-change: transform;
+        }
+        .shot-item {
+            position: relative; display: block; box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+            background: #fff; margin: 0;
+        }
+        .shot-item.dragging { opacity: 0.5; }
+        .shot-item img { display: block; max-width: 100%; pointer-events: none; }
+        .drag-handle {
+            position: absolute; top: 10px; left: 10px; width: 36px; height: 36px;
+            background: rgba(0,0,0,0.6); color: #fff; display: flex; align-items: center; justify-content: center;
+            cursor: grab; border-radius: 6px; font-size: 18px; opacity: 0; transition: 0.2s; z-index: 5;
+        }
+        .drag-handle:active { cursor: grabbing; }
+        .shot-del {
+            position: absolute; top: 10px; right: 10px; width: 36px; height: 36px;
+            background: rgba(255, 59, 48, 0.9); color: white; display: flex; align-items: center; justify-content: center;
+            cursor: pointer; border-radius: 50%; font-size: 24px; opacity: 0; transition: 0.2s; z-index: 5; line-height: 1;
+        }
+        .shot-item:hover .drag-handle, .shot-item:hover .shot-del { opacity: 1; }
+        .image-viewer { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000; display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+        .image-viewer img { max-width: 95%; max-height: 95%; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        .toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.7); color: white; padding: 10px 20px; border-radius: 20px; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 999; }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>视频截图拼接工具</h1>
+    <div class="hint">鼠标右键/空格: 截图 | 回车: 合成长图 | Ctrl+回车: 分别保存单图 | 选框可自由拖拽拉伸 | 预览区鼠标拖拽平移，滚轮缩放</div>
+</div>
+
+<div class="main-layout">
+    <div class="video-panel">
+        <div class="top-controls">
+            <div class="square-btns">
+                <button class="square-btn btn-success" id="captureBtn" title="快捷键: 鼠标右键 / 空格">
+                    <span class="icon">📸</span><span class="text">右键截图</span>
+                </button>
+                <button class="square-btn btn-primary" id="downloadBtn" title="快捷键: 回车键">
+                    <span class="icon">💾</span><span class="text">保存长图</span>
+                </button>
+                <button class="square-btn btn-orange" id="saveMultiBtn" title="快捷键: Ctrl + 回车键">
+                    <span class="icon">📦</span><span class="text">批量单图</span>
+                </button>
+                <button class="square-btn" onclick="resetToFull()" title="将选区恢复为视频全画面">
+                    <span class="icon">🔲</span><span class="text">选框铺满</span>
+                </button>
+            </div>
+            <div class="toolbar">
+                <button class="btn file-btn">📂 打开视频<input type="file" id="videoInput" accept="video/*"></button>
+                <div class="fps-wrapper"><label>帧率:</label><input type="number" id="fpsInput" value="30" min="1"></div>
+                <button class="btn btn-danger" id="clearAllBtn">清空全部</button>
+                <span id="statusText" style="font-size:12px; color:#666; margin-left:auto;">等待载入...</span>
+            </div>
+        </div>
+
+        <div class="video-wrapper" id="videoContainer">
+            <video id="videoPlayer"></video>
+            <div id="emptyVideoOverlay" class="empty-video-overlay" style="display: flex;">
+                <div class="plus-icon">➕</div>
+                <div class="plus-text">点击选择视频文件</div>
+            </div>
+            <div class="overlay-layer">
+                <div class="selection-box" id="selectionBox" style="display:none;">
+                    <div class="handle h-nw" data-dir="nw"></div><div class="handle h-n" data-dir="n"></div>
+                    <div class="handle h-ne" data-dir="ne"></div><div class="handle h-w" data-dir="w"></div>
+                    <div class="handle h-e" data-dir="e"></div><div class="handle h-sw" data-dir="sw"></div>
+                    <div class="handle h-s" data-dir="s"></div><div class="handle h-se" data-dir="se"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="progress-area">
+            <span id="currTime">00:00</span>
+            <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+            <span id="totalTime">00:00</span>
+        </div>
+
+        <div class="frame-controls">
+            <div class="frame-group" style="border-right: 1px solid #ddd; padding-right: 10px;">
+                <span style="color:var(--primary); font-weight:bold;">自定义:</span>
+                <button class="btn mini-btn" onclick="seekCustom(-1)">←</button>
+                <input type="number" id="customStepInput" class="custom-step-input" value="15" min="1">
+                <button class="btn mini-btn" onclick="seekCustom(1)">→</button>
+            </div>
+            <div class="frame-group"><span>1帧:</span><button class="btn mini-btn" onclick="seekFrame(-1)">←</button><button class="btn mini-btn" onclick="seekFrame(1)">→</button></div>
+            <div class="frame-group"><span>5帧:</span><button class="btn mini-btn" onclick="seekFrame(-5)">←</button><button class="btn mini-btn" onclick="seekFrame(5)">→</button></div>
+        </div>
+    </div>
+
+    <div class="preview-panel">
+        <div class="preview-header">
+            <span>🎨 实时长图拼接预览</span>
+            <span id="shotCount" style="color:var(--primary);">已截图: 0 张</span>
+        </div>
+        <div class="preview-viewport" id="previewViewport">
+            <div class="preview-canvas" id="shotList">
+                <div id="emptyHint" style="color:#aaa; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none; font-size: 14px;">
+                    暂无截图，在左侧截图后将在此处实时拼接预览长图
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="image-viewer" id="imageViewer"><img src="" id="viewerImg"></div>
+<div class="toast" id="toast">提示信息</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const state = {
+        fps: 30, videoUrl: null,
+        // rect 始终以「视频画面左上角」为原点，单位为视频显示区域 CSS 像素
+        rect: { x: 0, y: 0, w: 0, h: 0 },
+        screenshots: [],
+        isDragging: false, dragAction: null,
+        dragStart: { x: 0, y: 0 }, rectStart: { x: 0, y: 0, w: 0, h: 0 },
+        isVideoLoaded: false,
+        // 缓存视频真实渲染矩形（相对容器），用于显示与截图换算
+        videoBox: { left: 0, top: 0, width: 0, height: 0 }
+    };
+
+    const previewState = {
+        scale: 1, translateX: 0, translateY: 0,
+        isPanning: false, startX: 0, startY: 0,
+        clickStartX: 0, clickStartY: 0
+    };
+
+    const els = {
+        video: document.getElementById('videoPlayer'),
+        videoContainer: document.getElementById('videoContainer'),
+        fileInput: document.getElementById('videoInput'),
+        selBox: document.getElementById('selectionBox'),
+        shotList: document.getElementById('shotList'),
+        fpsInput: document.getElementById('fpsInput'),
+        customStepInput: document.getElementById('customStepInput'),
+        progressFill: document.getElementById('progressFill'),
+        imageViewer: document.getElementById('imageViewer'),
+        viewerImg: document.getElementById('viewerImg'),
+        toast: document.getElementById('toast'),
+        viewport: document.getElementById('previewViewport'),
+        emptyHint: document.getElementById('emptyHint'),
+        emptyOverlay: document.getElementById('emptyVideoOverlay'),
+        progressBar: document.getElementById('progressBar')
+    };
+
+    function updateEmptyOverlay() {
+        if (!state.isVideoLoaded || !els.video.src || els.video.readyState === 0) {
+            els.emptyOverlay.style.display = 'flex';
+            els.videoContainer.style.cursor = 'pointer';
+        } else {
+            els.emptyOverlay.style.display = 'none';
+            els.videoContainer.style.cursor = 'default';
+        }
+    }
+
+    els.videoContainer.addEventListener('click', (e) => {
+        if (!state.isVideoLoaded && !els.video.src) {
+            els.fileInput.click();
+            e.stopPropagation();
+        }
+    });
+    if (els.emptyOverlay) {
+        els.emptyOverlay.addEventListener('click', (e) => {
+            e.stopPropagation();
+            els.fileInput.click();
+        });
+    }
+
+    // ======== 1. 视频加载与真实渲染矩形测量 ========
+    els.fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+        state.videoUrl = URL.createObjectURL(file);
+        els.video.src = state.videoUrl;
+        els.video.onloadedmetadata = () => {
+            state.isVideoLoaded = true;
+            measureVideoBox();
+            resetToFull();
+            showToast("视频已加载");
+            document.getElementById('statusText').innerText = file.name;
+            updateEmptyOverlay();
+            els.video.currentTime = 0;
+        };
+        els.video.onerror = () => {
+            showToast("视频加载失败");
+            state.isVideoLoaded = false;
+            updateEmptyOverlay();
+        };
+    });
+
+    // 测量视频元素在容器内的真实渲染矩形（关键修复点）
+    function measureVideoBox() {
+        if (!els.video.videoWidth) return;
+        const cRect = els.videoContainer.getBoundingClientRect();
+        const vRect = els.video.getBoundingClientRect();
+        // 视频真实显示尺寸（CSS 像素）
+        const width = vRect.width;
+        const height = vRect.height;
+        // 视频画面相对容器的偏移
+        const left = vRect.left - cRect.left;
+        const top = vRect.top - cRect.top;
+        state.videoBox = { left, top, width, height };
+
+        // 若 rect 尚未初始化或超出新尺寸，则重置
+        if (!state.rect.w || !state.rect.h) {
+            state.rect = { x: 0, y: 0, w: width, h: height };
+        } else {
+            // 夹紧到新画面内
+            state.rect.w = Math.min(state.rect.w, width);
+            state.rect.h = Math.min(state.rect.h, height);
+            state.rect.x = Math.max(0, Math.min(state.rect.x, width - state.rect.w));
+            state.rect.y = Math.max(0, Math.min(state.rect.y, height - state.rect.h));
+        }
+    }
+
+    window.resetToFull = () => {
+        if (!state.isVideoLoaded && !els.video.src) return;
+        measureVideoBox();
+        state.rect = { x: 0, y: 0, w: state.videoBox.width, h: state.videoBox.height };
+        renderSelection();
+    };
+
+    function renderSelection() {
+        if (!state.isVideoLoaded) {
+            els.selBox.style.display = 'none';
+            return;
+        }
+        els.selBox.style.display = 'block';
+        // 显示位置 = 视频在容器中的偏移 + 选框相对视频的坐标
+        els.selBox.style.left = `${state.videoBox.left + state.rect.x}px`;
+        els.selBox.style.top = `${state.videoBox.top + state.rect.y}px`;
+        els.selBox.style.width = `${state.rect.w}px`;
+        els.selBox.style.height = `${state.rect.h}px`;
+    }
+
+    // ======== 2. 选区拖拽调整 ========
+    els.selBox.addEventListener('mousedown', (e) => {
+        if (!state.isVideoLoaded) return;
+        e.stopPropagation();
+        state.isDragging = true;
+        state.dragStart = { x: e.clientX, y: e.clientY };
+        state.rectStart = { ...state.rect };
+        state.dragAction = e.target.classList.contains('handle') ? e.target.dataset.dir : 'move';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (state.isDragging) {
+            const dx = e.clientX - state.dragStart.x;
+            const dy = e.clientY - state.dragStart.y;
+            const s = state.rectStart;
+            const limitW = state.videoBox.width, limitH = state.videoBox.height;
+
+            let n = { ...state.rect };
+            if (state.dragAction === 'move') {
+                n.x = Math.max(0, Math.min(s.x + dx, limitW - s.w));
+                n.y = Math.max(0, Math.min(s.y + dy, limitH - s.h));
+            } else {
+                const dir = state.dragAction;
+                if (dir.includes('e')) n.w = Math.min(Math.max(20, s.w + dx), limitW - s.x);
+                if (dir.includes('s')) n.h = Math.min(Math.max(20, s.h + dy), limitH - s.y);
+                if (dir.includes('w')) {
+                    const actualDx = Math.min(dx, s.w - 20);
+                    n.x = Math.max(0, s.x + actualDx);
+                    n.w = s.w - (n.x - s.x);
+                }
+                if (dir.includes('n')) {
+                    const actualDy = Math.min(dy, s.h - 20);
+                    n.y = Math.max(0, s.y + actualDy);
+                    n.h = s.h - (n.y - s.y);
+                }
+            }
+            state.rect = n;
+            renderSelection();
+        }
+
+        if (previewState.isPanning) {
+            previewState.translateX = e.clientX - previewState.startX;
+            previewState.translateY = e.clientY - previewState.startY;
+            updateTransform();
+        }
+    });
+
+    window.addEventListener('mouseup', () => {
+        state.isDragging = false;
+        if (previewState.isPanning) {
+            previewState.isPanning = false;
+            els.viewport.style.cursor = 'grab';
+        }
+    });
+
+    // ======== 3. 截图核心（关键修复） ========
+    window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state.isVideoLoaded && els.video.src) capture(); });
+    document.getElementById('captureBtn').onclick = () => { if (state.isVideoLoaded && els.video.src) capture(); };
+
+    function capture() {
+        if (!els.video.src || !state.isVideoLoaded) return showToast("请先加载视频");
+
+        // 重新测量，防止窗口尺寸变化导致偏移
+        measureVideoBox();
+        const box = state.videoBox;
+        if (box.width <= 0 || box.height <= 0) return showToast("视频尚未准备好");
+
+        // 视频原始像素 / 真实显示 CSS 像素
+        const scaleX = els.video.videoWidth / box.width;
+        const scaleY = els.video.videoHeight / box.height;
+
+        // rect 是相对视频画面左上角的坐标，直接换算即可，无需再加减偏移
+        const sx = Math.round(state.rect.x * scaleX);
+        const sy = Math.round(state.rect.y * scaleY);
+        const sw = Math.max(1, Math.round(state.rect.w * scaleX));
+        const sh = Math.max(1, Math.round(state.rect.h * scaleY));
+
+        // 防止越界
+        const clampedSx = Math.max(0, Math.min(sx, els.video.videoWidth - 1));
+        const clampedSy = Math.max(0, Math.min(sy, els.video.videoHeight - 1));
+        const clampedSw = Math.min(sw, els.video.videoWidth - clampedSx);
+        const clampedSh = Math.min(sh, els.video.videoHeight - clampedSy);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = clampedSw;
+        canvas.height = clampedSh;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(els.video,
+            clampedSx, clampedSy, clampedSw, clampedSh,
+            0, 0, clampedSw, clampedSh);
+
+        state.screenshots.push({ id: Date.now(), dataUrl: canvas.toDataURL('image/jpeg', 0.95) });
+        renderShotList();
+        showToast("已截图，将在右侧居中显示");
+        focusOnLatestShot();
+    }
+
+    // ======== 4. 预览画布 ========
+    function updateTransform() {
+        els.shotList.style.transform = `translate(${previewState.translateX}px, ${previewState.translateY}px) scale(${previewState.scale})`;
+    }
+
+    els.viewport.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (state.screenshots.length === 0) return;
+        const rect = els.viewport.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+        const zoomIntensity = 0.1;
+        const delta = e.deltaY > 0 ? -1 : 1;
+        let newScale = previewState.scale * Math.exp(delta * zoomIntensity);
+        newScale = Math.max(0.1, Math.min(newScale, 5));
+        previewState.translateX = mouseX - (mouseX - previewState.translateX) * (newScale / previewState.scale);
+        previewState.translateY = mouseY - (mouseY - previewState.translateY) * (newScale / previewState.scale);
+        previewState.scale = newScale;
+        updateTransform();
+    }, {passive: false});
+
+    els.viewport.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.drag-handle') || e.target.closest('.shot-del')) return;
+        e.preventDefault();
+        if (state.screenshots.length === 0) return;
+        previewState.isPanning = true;
+        previewState.startX = e.clientX - previewState.translateX;
+        previewState.startY = e.clientY - previewState.translateY;
+        previewState.clickStartX = e.clientX;
+        previewState.clickStartY = e.clientY;
+        els.viewport.style.cursor = 'grabbing';
+    });
+
+    function renderShotList() {
+        document.getElementById('shotCount').innerText = `已截图: ${state.screenshots.length} 张`;
+        const children = Array.from(els.shotList.children);
+        children.forEach(child => {
+            if (child.id !== 'emptyHint') els.shotList.removeChild(child);
+        });
+
+        if (state.screenshots.length === 0) {
+            els.emptyHint.style.display = 'block';
+            return;
+        } else {
+            els.emptyHint.style.display = 'none';
+        }
+
+        state.screenshots.forEach((item, index) => {
+            const div = document.createElement('div');
+            div.className = 'shot-item';
+            div.draggable = true;
+            div.innerHTML = `
+                <div class="drag-handle" title="按住拖拽调整顺序">✥</div>
+                <div class="shot-del" title="删除">×</div>
+                <img src="${item.dataUrl}">
+            `;
+            div.onclick = (e) => {
+                if (Math.abs(e.clientX - previewState.clickStartX) > 5 || Math.abs(e.clientY - previewState.clickStartY) > 5) return;
+                els.viewerImg.src = item.dataUrl; els.imageViewer.style.display = 'flex';
+            };
+            div.querySelector('.shot-del').onclick = (e) => {
+                e.stopPropagation(); state.screenshots.splice(index, 1); renderShotList();
+            };
+            div.ondragstart = (e) => { e.dataTransfer.setData('idx', index); div.classList.add('dragging'); };
+            div.ondragend = () => div.classList.remove('dragging');
+            div.ondragover = (e) => e.preventDefault();
+            div.ondrop = (e) => {
+                e.preventDefault();
+                const from = e.dataTransfer.getData('idx');
+                if (!from) return;
+                const moved = state.screenshots.splice(from, 1)[0];
+                state.screenshots.splice(index, 0, moved);
+                renderShotList();
+            };
+            els.shotList.appendChild(div);
+        });
+    }
+
+    function focusOnLatestShot() {
+        setTimeout(() => {
+            const shotEls = els.shotList.querySelectorAll('.shot-item');
+            if (shotEls.length === 0) return;
+            const lastEl = shotEls[shotEls.length - 1];
+            const img = lastEl.querySelector('img');
+            if (!img.complete) {
+                img.onload = () => doFocus(lastEl);
+            } else {
+                doFocus(lastEl);
+            }
+        }, 50);
+    }
+
+    function doFocus(el) {
+        const rect = els.viewport.getBoundingClientRect();
+        const img = el.querySelector('img');
+        const elW = el.offsetWidth || img.naturalWidth || rect.width * 0.8;
+        const elH = el.offsetHeight || img.naturalHeight || elW;
+        let targetScale = (rect.width * 0.8) / elW;
+        if (targetScale > 2) targetScale = 2;
+        const centerX = el.offsetLeft + elW / 2;
+        const centerY = el.offsetTop + elH / 2;
+        previewState.translateX = rect.width / 2 - centerX * targetScale;
+        previewState.translateY = rect.height / 2 - centerY * targetScale;
+        previewState.scale = targetScale;
+        els.shotList.style.transition = 'transform 0.4s cubic-bezier(0.25, 1, 0.5, 1)';
+        updateTransform();
+        setTimeout(() => els.shotList.style.transition = 'none', 400);
+    }
+
+    // ======== 5. 保存、快捷键、进度 ========
+    els.progressBar.addEventListener('click', (e) => {
+        if (!els.video.duration || !state.isVideoLoaded) return;
+        const rect = els.progressBar.getBoundingClientRect();
+        const percent = (e.clientX - rect.left) / rect.width;
+        const newTime = percent * els.video.duration;
+        els.video.currentTime = Math.min(Math.max(0, newTime), els.video.duration);
+        showToast(`跳转至 ${formatTime(newTime)}`);
+    });
+
+    els.imageViewer.onclick = () => els.imageViewer.style.display = 'none';
+
+    document.getElementById('downloadBtn').onclick = () => {
+        if (state.screenshots.length === 0) return showToast("还没有截图可合并！");
+        const images = state.screenshots.map(s => {
+            const img = new Image();
+            img.src = s.dataUrl;
+            return img;
+        });
+        Promise.all(images.map(img => new Promise(res => img.onload = res))).then(() => {
+            const w = Math.max(...images.map(i => i.width));
+            const h = images.reduce((sum, i) => sum + i.height, 0);
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            let y = 0;
+            images.forEach(img => { ctx.drawImage(img, 0, y); y += img.height; });
+            const link = document.createElement('a');
+            link.download = `长图拼接_${Date.now()}.jpg`;
+            link.href = canvas.toDataURL('image/jpeg', 0.9);
+            link.click();
+            showToast("长图已保存！");
+        });
+    };
+
+    document.getElementById('saveMultiBtn').onclick = downloadIndividual;
+    function downloadIndividual() {
+        if (state.screenshots.length === 0) return;
+        state.screenshots.forEach((s, i) => {
+            setTimeout(() => {
+                const link = document.createElement('a');
+                link.download = `截图_${i+1}.jpg`;
+                link.href = s.dataUrl;
+                link.click();
+            }, i * 300);
+        });
+        showToast("已批量触发下载单图");
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        if (e.code === 'Space') { e.preventDefault(); if (state.isVideoLoaded && els.video.src) capture(); }
+        if (e.code === 'Enter') {
+            e.preventDefault();
+            if (e.ctrlKey) downloadIndividual(); else document.getElementById('downloadBtn').click();
+        }
+        if (e.code === 'ArrowLeft') { e.preventDefault(); seekCustom(-1); }
+        if (e.code === 'ArrowRight') { e.preventDefault(); seekCustom(1); }
+        if (e.code === 'Escape') els.imageViewer.style.display = 'none';
+    });
+
+    window.seekFrame = (f) => { if (els.video.duration) els.video.currentTime += f * (1 / state.fps); };
+    window.seekCustom = (d) => {
+        const step = parseInt(els.customStepInput.value) || 15;
+        seekFrame(step * d);
+        showToast(`${d > 0 ? '前进' : '后退'} ${step} 帧`);
+    };
+
+    els.videoContainer.addEventListener('wheel', (e) => {
+        if (!els.video.duration || !state.isVideoLoaded) return;
+        e.preventDefault();
+        els.video.currentTime += (e.deltaY > 0 ? 0.5 : -0.5);
+    }, {passive: false});
+
+    els.video.ontimeupdate = () => {
+        const cur = els.video.currentTime || 0;
+        const dur = els.video.duration || 1;
+        document.getElementById('currTime').innerText = formatTime(cur);
+        document.getElementById('totalTime').innerText = formatTime(dur);
+        els.progressFill.style.width = `${(cur / dur) * 100}%`;
+    };
+
+    function formatTime(s) { return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`; }
+    function showToast(m) { els.toast.innerText = m; els.toast.classList.add('show'); setTimeout(() => els.toast.classList.remove('show'), 2000); }
+
+    document.getElementById('clearAllBtn').onclick = () => {
+        if (confirm("确定清空所有已截图的画面吗？")) {
+            state.screenshots = [];
+            renderShotList();
+            previewState.translateX = 0; previewState.translateY = 0; previewState.scale = 1;
+            updateTransform();
+        }
+    };
+
+    els.fpsInput.onchange = (e) => state.fps = parseInt(e.target.value) || 30;
+    window.addEventListener('resize', () => {
+        measureVideoBox();
+        if (state.isVideoLoaded) {
+            // 窗口变化后重新夹紧选区
+            state.rect.w = Math.min(state.rect.w, state.videoBox.width);
+            state.rect.h = Math.min(state.rect.h, state.videoBox.height);
+            state.rect.x = Math.max(0, Math.min(state.rect.x, state.videoBox.width - state.rect.w));
+            state.rect.y = Math.max(0, Math.min(state.rect.y, state.videoBox.height - state.rect.h));
+            renderSelection();
+        }
+    });
+
+    state.isVideoLoaded = false;
+    updateEmptyOverlay();
+    renderShotList();
+});
+</script>
+</body>
+</html>
